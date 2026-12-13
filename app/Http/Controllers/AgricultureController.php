@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -25,6 +26,7 @@ class AgricultureController extends Controller
         $viewNames = [
             'farmers.index' => $role.'.farmers',
             'farmers.form' => $role.'.farmer-form',
+            'applications.index' => $role.'.applications',
             'farmers.crop-types' => $role.'.crop-types',
             'farms.index' => $role.'.farms',
             'farms.form' => $role.'.farm-form',
@@ -43,7 +45,17 @@ class AgricultureController extends Controller
 
     private function farmers(): Builder
     {
-        $query = Farmer::query();
+        $query = Farmer::query()->where('approval_status', 'Approved');
+        if (! auth()->user()->isAdmin()) {
+            $query->where('barangay', auth()->user()->barangay);
+        }
+
+        return $query;
+    }
+
+    private function farmerApplications(): Builder
+    {
+        $query = Farmer::query()->whereIn('approval_status', ['Pending', 'Rejected']);
         if (! auth()->user()->isAdmin()) {
             $query->where('barangay', auth()->user()->barangay);
         }
@@ -258,21 +270,103 @@ class AgricultureController extends Controller
         return view($this->roleView('farmers.index'), ['farmers' => $rows, 'editing' => null, 'selectedStatus' => $status]);
     }
 
+    public function applicationsIndex(Request $request)
+    {
+        $status = in_array($request->query('status'), ['Pending', 'Rejected'], true) ? $request->query('status') : 'Pending';
+        $applications = $this->farmerApplications()
+            ->when($status, fn ($query) => $query->where('approval_status', $status))
+            ->latest()
+            ->paginate(12)
+            ->withQueryString();
+
+        return view($this->roleView('applications.index'), compact('applications', 'status'));
+    }
+
+    public function applicationDocument(Farmer $farmer, string $document)
+    {
+        abort_unless($this->farmerApplications()->whereKey($farmer->id)->exists() || $this->farmers()->whereKey($farmer->id)->exists(), 403);
+        $path = match ($document) {
+            'rsbsa' => $farmer->rsbsa_form_path,
+            'national-id' => $farmer->national_id_path,
+            'barangay-certification' => $farmer->barangay_certification_path,
+            'tax-declaration' => $farmer->tax_declaration_path,
+            default => abort(404),
+        };
+        abort_unless($path && Storage::disk('local')->exists($path), 404);
+
+        return Storage::disk('local')->download($path);
+    }
+
+    public function applicationReview(Request $request, Farmer $farmer): RedirectResponse
+    {
+        abort_unless(auth()->user()->isAdmin(), 403);
+        abort_unless($farmer->approval_status === 'Pending', 404);
+        $data = $request->validate([
+            'decision' => ['required', 'in:Approved,Rejected'],
+            'rejection_reason' => ['required_if:decision,Rejected', 'nullable', 'string', 'max:1000'],
+        ]);
+        $update = [
+            'approval_status' => $data['decision'],
+            'reviewed_by' => auth()->id(),
+            'reviewed_at' => now(),
+            'rejection_reason' => $data['decision'] === 'Rejected' ? $data['rejection_reason'] : null,
+            'status' => $data['decision'] === 'Approved' ? 'Active' : 'Inactive',
+        ];
+        if ($data['decision'] === 'Approved') {
+            $update['beneficiary_code'] = 'PLR-'.now()->format('y').'-'.strtoupper(bin2hex(random_bytes(3)));
+        }
+        $farmer->update($update);
+        SystemNotification::create([
+            'user_id' => $farmer->registered_by,
+            'title' => $data['decision'] === 'Approved' ? 'Farmer application approved' : 'Farmer application needs correction',
+            'body' => $farmer->name.($data['decision'] === 'Approved' ? ' is now officially registered.' : ' was not approved: '.$data['rejection_reason']),
+            'kind' => $data['decision'] === 'Approved' ? 'success' : 'warning',
+        ]);
+
+        return back()->with('success', $data['decision'] === 'Approved' ? 'Naaprubahan na ug opisyal nang narehistro ang farmer.' : 'Gi-reject ang application ug gipadala ang rason sa secretary.');
+    }
+
+    public function applicationHardCopySent(Farmer $farmer): RedirectResponse
+    {
+        abort_unless(! auth()->user()->isAdmin() && $farmer->barangay === auth()->user()->barangay, 403);
+        abort_unless(in_array($farmer->approval_status, ['Pending', 'Rejected', 'Approved'], true), 404);
+        $farmer->update(['hard_copy_sent_at' => now()]);
+
+        return back()->with('success', 'Na-record ang pagpadala sa hard copy ngadto sa Municipal DA.');
+    }
+
     public function farmerCreate()
     {
+        abort_unless(! auth()->user()->isAdmin(), 403);
+
         return view($this->roleView('farmers.form'), ['farmer' => new Farmer, 'barangays' => Barangay::orderBy('name')->get()]);
     }
 
     public function farmerStore(Request $request): RedirectResponse
     {
+        abort_unless(! auth()->user()->isAdmin(), 403);
         $data = $this->validateFarmer($request);
-        $data['barangay'] = auth()->user()->isAdmin() ? $data['barangay'] : auth()->user()->barangay;
-        $data['beneficiary_code'] = 'PLR-'.now()->format('y').'-'.strtoupper(bin2hex(random_bytes(3)));
+        foreach ([
+            'rsbsa_form' => 'rsbsa_form_path',
+            'national_id' => 'national_id_path',
+            'barangay_certification' => 'barangay_certification_path',
+            'tax_declaration' => 'tax_declaration_path',
+        ] as $field => $column) {
+            $data[$column] = $request->file($field)->store('farmer-applications');
+            unset($data[$field]);
+        }
+        unset($data['registration_fee_confirmation']);
+        $data['barangay'] = auth()->user()->barangay;
+        $data['beneficiary_code'] = 'PENDING-'.strtoupper(bin2hex(random_bytes(6)));
+        $data['approval_status'] = 'Pending';
+        $data['registration_fee'] = 150;
+        $data['registration_fee_paid'] = true;
+        $data['status'] = 'Inactive';
         $data['registered_by'] = auth()->id();
         $farmer = Farmer::create($data);
-        SystemNotification::create(['user_id' => auth()->id(), 'title' => 'Beneficiary registered', 'body' => $farmer->name.' was added to the farmer records.', 'kind' => 'success']);
+        SystemNotification::create(['user_id' => null, 'title' => 'Farmer application submitted', 'body' => $farmer->name.' · '.$farmer->barangay.' is waiting for admin review.', 'kind' => 'info']);
 
-        return redirect()->route('farmers.index')->with('success', 'Malampusong narehistro ang benepisyaryo.');
+        return redirect()->route('applications.index')->with('success', 'Na-submit ang application ug soft copies. Hulata ang approval sa Municipal DA.');
     }
 
     public function farmerEdit(Farmer $farmer)
@@ -285,11 +379,28 @@ class AgricultureController extends Controller
     public function farmerUpdate(Request $request, Farmer $farmer): RedirectResponse
     {
         abort_unless($this->farmers()->whereKey($farmer->id)->exists(), 403);
-        $data = $this->validateFarmer($request, true);
+        $data = $this->validateFarmer($request, true, $farmer);
+        $replacedDocuments = [];
+        foreach ([
+            'rsbsa_form' => 'rsbsa_form_path',
+            'national_id' => 'national_id_path',
+            'barangay_certification' => 'barangay_certification_path',
+            'tax_declaration' => 'tax_declaration_path',
+        ] as $field => $column) {
+            if ($request->hasFile($field)) {
+                $replacedDocuments[] = $farmer->{$column};
+                $data[$column] = $request->file($field)->store('farmer-applications');
+            }
+            unset($data[$field]);
+        }
+        unset($data['registration_fee_confirmation']);
         if (! auth()->user()->isAdmin()) {
             $data['barangay'] = auth()->user()->barangay;
         }
         $farmer->update($data);
+        foreach (array_filter($replacedDocuments) as $previousPath) {
+            Storage::disk('local')->delete($previousPath);
+        }
 
         return redirect()->route('farmers.index')->with('success', 'Na-update ang farmer record.');
     }
@@ -308,17 +419,29 @@ class AgricultureController extends Controller
         if ($farmer->farms()->exists() || $farmer->distributions()->exists()) {
             return back()->withErrors(['farmer' => 'Dili ma-delete ang farmer nga naa nay farm o distribution records. I-deactivate kini aron mapabilin ang history.']);
         }
+        $documentPaths = [
+            $farmer->rsbsa_form_path, $farmer->national_id_path,
+            $farmer->barangay_certification_path, $farmer->tax_declaration_path,
+        ];
         $farmer->delete();
+        Storage::disk('local')->delete(array_filter($documentPaths));
 
         return back()->with('success', 'Na-delete ang farmer record.');
     }
 
-    private function validateFarmer(Request $request, bool $updating = false): array
+    private function validateFarmer(Request $request, bool $updating = false, ?Farmer $farmer = null): array
     {
+        $documentRule = fn (?string $path): string => $updating && filled($path) ? 'nullable' : 'required';
+
         return $request->validate([
             'name' => ['required', 'string', 'max:140'], 'sex' => ['required', 'in:Male,Female,Prefer not to say'],
             'age' => ['nullable', 'integer', 'between:18,120'], 'contact' => ['nullable', 'string', 'max:30'],
             'household_size' => ['required', 'integer', 'between:1,100'], 'address' => ['nullable', 'string', 'max:220'],
+            'rsbsa_form' => [$documentRule($farmer?->rsbsa_form_path), 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            'national_id' => [$documentRule($farmer?->national_id_path), 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            'barangay_certification' => [$documentRule($farmer?->barangay_certification_path), 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            'tax_declaration' => [$documentRule($farmer?->tax_declaration_path), 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            'registration_fee_confirmation' => [$updating ? 'nullable' : 'accepted'],
             'barangay' => auth()->user()->isAdmin()
                 ? ['required', 'string', 'max:120', 'exists:barangays,name']
                 : ['nullable', 'string', 'max:120'],

@@ -6,10 +6,10 @@
         <div>
             <p class="eyebrow">BENEFICIARY MANAGEMENT</p>
             <h2>{{ $farmer->exists ? 'Update farmer details' : 'Register a farmer' }}</h2>
-            <p>Enter accurate beneficiary, household, and barangay information.</p>
+            <p>Submit the farmer’s details and required documents for Municipal DA review.</p>
         </div><a class="button button-outline" href="{{ route('farmers.index') }}">← &nbsp;Back to records</a>
     </section>
-    <form class="panel form-panel farmer-form-panel" method="POST"
+    <form class="panel form-panel farmer-form-panel" method="POST" enctype="multipart/form-data"
         action="{{ $farmer->exists ? route('farmers.update', $farmer) : route('farmers.store') }}">@csrf @if ($farmer->exists)
             @method('PUT')
         @endif
@@ -48,6 +48,37 @@
             <label class="form-field full"><span>Home address</span><input name="address"
                     value="{{ old('address', $farmer->address) }}" maxlength="220"
                     placeholder="Purok, sitio, or street address"></label>
+            <div class="form-field full">
+                <span>Document references</span>
+                <p><a href="https://www.da.gov.ph/wp-content/uploads/2025/03/RSBSA-Enrollment-Form-December-2023.pdf" target="_blank" rel="noopener">Download official DA RSBSA form</a></p>
+                <p><a href="{{ asset('forms/barangay-certification-draft.html') }}" target="_blank" rel="noopener">Open printable barangay certification draft</a></p>
+                <small>The National ID must be the farmer’s actual ID. Get the Tax Declaration copy from the farmer or Municipal Assessor.</small>
+            </div>
+            @php
+                $documentFields = [
+                    'rsbsa_form' => ['label' => 'Signed RSBSA enrollment form', 'path' => 'rsbsa_form_path', 'type' => 'rsbsa', 'help' => 'Use the DA form completed and signed by the farmer.'],
+                    'national_id' => ['label' => 'Photocopy or Digital National ID', 'path' => 'national_id_path', 'type' => 'national-id', 'help' => 'Upload the farmer’s actual ID; do not use a sample.'],
+                    'barangay_certification' => ['label' => 'Barangay certification confirming farm or farm work on the land', 'path' => 'barangay_certification_path', 'type' => 'barangay-certification', 'help' => 'Must be verified and issued by the barangay.'],
+                    'tax_declaration' => ['label' => 'Tax declaration', 'path' => 'tax_declaration_path', 'type' => 'tax-declaration', 'help' => 'Upload an actual property record issued by the Assessor.'],
+                ];
+            @endphp
+            @foreach ($documentFields as $field => $document)
+                @php($hasDocument = filled($farmer->{$document['path']}))
+                <label class="form-field"><span>{{ $document['label'] }} <i>{{ $hasDocument ? '' : '*' }}</i></span>
+                    <input name="{{ $field }}" type="file" accept=".jpg,.jpeg,.png,.pdf" @if (!$hasDocument) required @endif>
+                    <small>{{ $hasDocument ? 'Optional replacement. ' : 'Required document. ' }}{{ $document['help'] }} JPG, PNG, or PDF; max 5 MB.</small>
+                    @if ($hasDocument)
+                        <a href="{{ route('applications.document', [$farmer, $document['type']]) }}">View current document</a>
+                    @endif
+                </label>
+            @endforeach
+            @if (! $farmer->exists)
+                <label class="form-field full"><span>Registration fee <i>*</i></span>
+                    <input value="₱150.00" disabled>
+                    <span><input type="checkbox" name="registration_fee_confirmation" value="1" required @checked(old('registration_fee_confirmation'))>
+                        I confirm that the ₱150 registration fee was collected.</span>
+                </label>
+            @endif
             @if ($farmer->exists)
                 <label class="form-field"><span>Beneficiary status</span><select name="status">
                         <option @selected(old('status', $farmer->status) === 'Active')>Active</option>

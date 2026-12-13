@@ -1102,6 +1102,11 @@ td strong {
     color: #9a7212
 }
 
+.status-pill.rejected {
+    background: #fde9e7;
+    color: #a43c35
+}
+
 .row-actions {
     display: flex;
     align-items: center;

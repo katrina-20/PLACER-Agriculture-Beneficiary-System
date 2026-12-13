@@ -14,6 +14,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/dashboard', [AgricultureController::class, 'dashboard'])->name('dashboard');
     Route::get('/barangays', [AgricultureController::class, 'barangaysIndex'])->name('barangays.index');
     Route::middleware('administrator')->group(function () {
+        Route::post('/farmer-applications/{farmer}/review', [AgricultureController::class, 'applicationReview'])->name('applications.review');
         Route::post('/barangays', [AgricultureController::class, 'barangayStore'])->name('barangays.store');
         Route::put('/barangays/{barangay}', [AgricultureController::class, 'barangayUpdate'])->name('barangays.update');
         Route::delete('/barangays/{barangay}', [AgricultureController::class, 'barangayDelete'])->name('barangays.delete');
@@ -28,6 +29,9 @@ Route::middleware('auth')->group(function () {
         Route::delete('/assistance/{program}', [AgricultureController::class, 'assistanceDelete'])->name('assistance.delete');
     });
     Route::get('/farmers', [AgricultureController::class, 'farmersIndex'])->name('farmers.index');
+    Route::get('/farmer-applications', [AgricultureController::class, 'applicationsIndex'])->name('applications.index');
+    Route::get('/farmer-applications/{farmer}/documents/{document}', [AgricultureController::class, 'applicationDocument'])->name('applications.document');
+    Route::patch('/farmer-applications/{farmer}/hard-copy-sent', [AgricultureController::class, 'applicationHardCopySent'])->name('applications.hard-copy-sent');
     Route::get('/farmers/crop-types', [AgricultureController::class, 'cropTypesOverview'])->name('farmers.crop-types');
     Route::get('/farmers/create', [AgricultureController::class, 'farmerCreate'])->name('farmers.create');
     Route::post('/farmers', [AgricultureController::class, 'farmerStore'])->name('farmers.store');

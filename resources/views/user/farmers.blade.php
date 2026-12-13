@@ -12,7 +12,7 @@
             </p>
         </div>
         <div class="page-heading-actions"><a class="button button-outline" href="{{ route('dashboard') }}">← &nbsp;Back to
-                Dashboard</a><a class="button button-primary" href="{{ route('farmers.create') }}">＋ &nbsp;Register farmer</a>
+                Dashboard</a><a class="button button-primary" href="{{ route('farmers.create') }}">＋ &nbsp;New application</a>
         </div>
     </section>
     <section class="panel records-panel">
@@ -32,6 +32,8 @@
                         <th>Farmer name</th>
                         <th>Barangay</th>
                         <th>Contact</th>
+                        <th>Registration documents</th>
+                        <th>Hard copy to DA</th>
                         <th>Household</th>
                         <th>Farm records</th>
                         <th>Status</th>
@@ -47,6 +49,19 @@
                             </td>
                             <td>{{ $farmer->barangay }}</td>
                             <td>{{ $farmer->contact ?: '—' }}</td>
+                            <td><div class="row-actions">
+                                @if ($farmer->rsbsa_form_path)<a class="small-action" href="{{ route('applications.document', [$farmer, 'rsbsa']) }}">RSBSA</a>@endif
+                                @if ($farmer->national_id_path)<a class="small-action" href="{{ route('applications.document', [$farmer, 'national-id']) }}">National ID</a>@endif
+                                @if ($farmer->barangay_certification_path)<a class="small-action" href="{{ route('applications.document', [$farmer, 'barangay-certification']) }}">Barangay certification</a>@endif
+                                @if ($farmer->tax_declaration_path)<a class="small-action" href="{{ route('applications.document', [$farmer, 'tax-declaration']) }}">Tax declaration</a>@endif
+                                @if (!$farmer->rsbsa_form_path && !$farmer->national_id_path && !$farmer->barangay_certification_path && !$farmer->tax_declaration_path)—@endif
+                            </div></td>
+                            <td>@if ($farmer->hard_copy_sent_at)
+                                    Sent {{ $farmer->hard_copy_sent_at->format('M j, Y') }}
+                                @else
+                                    <form method="POST" action="{{ route('applications.hard-copy-sent', $farmer) }}">@csrf @method('PATCH')<button class="small-action" type="submit">Mark sent to DA</button></form>
+                                @endif
+                            </td>
                             <td>{{ $farmer->household_size }} members</td>
                             <td>{{ $farmer->farms_count }}</td>
                             <td><span class="status-pill {{ strtolower($farmer->status) }}">{{ $farmer->status }}</span>
@@ -63,7 +78,7 @@
                             </td>
                         </tr>
                     @empty<tr>
-                            <td colspan="8" class="empty-state">Walay farmer records nga nakit-an. I-register ang unang
+                            <td colspan="10" class="empty-state">Walay farmer records nga nakit-an. I-register ang unang
                                 benepisyaryo.</td>
                         </tr>
                     @endforelse

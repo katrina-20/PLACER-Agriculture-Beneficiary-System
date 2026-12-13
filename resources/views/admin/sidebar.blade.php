@@ -1,7 +1,7 @@
 @php
     $navigation = [
         ['Dashboard', 'home', route('dashboard'), 'dashboard'],
-        ['Farmer Registration', 'user-plus', route('farmers.create'), 'farmers.create'],
+        ['Applications for Review', 'users', route('applications.index'), 'applications.index'],
         ['Barangays', 'map-pin', route('barangays.index'), 'barangays.index'],
         ['Farm Information', 'sprout', route('farms.index'), 'farms.index'],
         ['Agricultural Assistance', 'hand-helping', route('assistance.index'), 'assistance.index'],
