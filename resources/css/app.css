@@ -2194,3 +2194,23 @@ td strong {
     }
 }
 
+/* Keep the registration fee confirmation checkbox compact and aligned. */
+.form-field .fee-confirmation {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.form-field input[type="checkbox"] {
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
+    min-height: 18px;
+    margin: 0;
+    padding: 0;
+    accent-color: #176044;
+    cursor: pointer;
+}

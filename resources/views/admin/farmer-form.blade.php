@@ -75,8 +75,8 @@
             @if (! $farmer->exists)
                 <label class="form-field full"><span>Registration fee <i>*</i></span>
                     <input value="₱150.00" disabled>
-                    <span><input type="checkbox" name="registration_fee_confirmation" value="1" required @checked(old('registration_fee_confirmation'))>
-                        I confirm that the ₱150 registration fee was collected.</span>
+                    <span class="fee-confirmation"><input type="checkbox" name="registration_fee_confirmation" value="1" required @checked(old('registration_fee_confirmation'))>
+                        <span>I confirm that the ₱150 registration fee was collected.</span></span>
                 </label>
             @endif
             @if ($farmer->exists)
